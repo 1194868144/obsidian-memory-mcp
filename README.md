@@ -1,14 +1,17 @@
 # obsidian-memory-mcp
 
-让 **Obsidian** 成为多个 AI Agent 工具共用的本地长期记忆库。
+让 **Obsidian** 成为 AI Agent 的本地长期记忆库。
 
-纯 TypeScript 实现，**0 外部向量服务、0 本地模型下载、0 C++ 原生编译依赖**：基于 Node.js 24 内置 `node:sqlite`（WAL + FTS5）与 `Intl.Segmenter('zh-CN')` 中文分词，内置 L0/L1/L2 冷热分层、写前查重、TTL 自动淘汰与 Git 隔离快照，解决“越记越臃肿”与“多端写乱笔记库”的问题。
+> [!IMPORTANT]
+> **当前适配状态说明**：本项目目前**仅针对 DeepSeek Harness（`dshharness`）完成实际适配与联调验证**。虽然服务端暴露的是标准 `stdio` MCP 接口，但 Antigravity、`tianshu-harness`、Claude Code、Cursor 等其他工具**尚未进行专属适配与实测**，接入时请留意兼容性。
+
+纯 TypeScript 实现，**0 外部向量服务、0 本地模型下载、0 C++ 原生编译依赖**：基于 Node.js 24 内置 `node:sqlite`（WAL + FTS5）与 `Intl.Segmenter('zh-CN')` 中文分词，内置 L0/L1/L2 冷热分层、写前查重、TTL 自动淘汰与 Git 隔离快照，解决“越记越臃肿”与“改乱原有笔记库”的问题。
 
 ---
 
 ## 核心特性
 
-- **多 Agent 共用同一份明文真值源**：通过标准 `stdio` MCP 接入 **DeepSeek Harness (`dshharness`)**、**Antigravity**、**Claude Code**、**Cursor**、**Codex** 等任意支持 MCP 的客户端。所有记录以标准 Markdown + YAML Frontmatter 保存在你的 Obsidian Vault `AI-Memory/` 下，人类随时可看可改。
+- **聚焦 `dshharness` 实测可用（面向标准 `stdio` MCP 扩展）**：当前已实测通过 **DeepSeek Harness (`dshharness`)** 接入调用；由于底层使用标准 `stdio` MCP 协议与纯 Markdown 存储，后续可平滑扩展至其他支持 MCP 的客户端。所有记录以标准 Markdown + YAML Frontmatter 保存在你的 Obsidian Vault `AI-Memory/` 下，人类随时可看可改。
 - **开箱即用（0 模型 / 0 原生编译）**：利用 Node 24 原生 `node:sqlite` 和内置 `Intl.Segmenter`（搭配中文二元切分与别名 `aliases`），无需安装 Python、Ollama 或 `node-gyp`。
 - **防臃肿代谢机制**：
   - **L0 硬预算**：`boot` 仅返回 `Index.md`（≤ 30 行）与 `Profile.md`（≤ 50 行），总上限 `1500 tokens`。
@@ -67,9 +70,14 @@ YourObsidianVault/
 
 ---
 
-## 接入各类 Agent 客户端
+## 接入客户端
 
-### 1. DeepSeek Harness (`dshharness`)
+| 客户端 | 适配与验证状态 | 说明 |
+| --- | --- | --- |
+| **DeepSeek Harness (`dshharness`)** | **已适配并实测通过** | 已验证 Desktop `0.2.2+` 内置 `mcp-manager` 接入与 `mcp__mem__*` 工具调用 |
+| **其他标准 MCP 客户端**（Antigravity、`tianshu-harness`、Claude Code、Cursor 等） | **未适配 / 未实测** | 理论上支持标准 `stdio` MCP，但尚未完成专属 Hook、命名与兼容测试 |
+
+### 1. DeepSeek Harness (`dshharness`)（当前唯一已验证端）
 
 适用于 DeepSeek Harness Desktop（`0.2.2+` 内置 `mcp-manager`），编辑 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`（或 `~/.dsh/profiles/desktop/cordis.patch.yml`）：
 
@@ -91,31 +99,9 @@ YourObsidianVault/
 
 详细说明与旧版配置见 [docs/dsh-setup.md](./docs/dsh-setup.md)。
 
-### 2. Antigravity
+### 2. 其他标准 `stdio` MCP 客户端（实验性参考，尚未实测）
 
-编辑 `~/.gemini/config/mcp_config.json`：
-
-```json
-{
-  "mcpServers": {
-    "mem": {
-      "command": "node",
-      "args": [
-        "--no-warnings",
-        "D:/tools/obsidian-memory-mcp/dist/src/cli.js",
-        "mcp"
-      ],
-      "env": {
-        "OBSIDIAN_VAULT": "D:/Obsidian/MyVault"
-      }
-    }
-  }
-}
-```
-
-### 3. Claude Code / Cursor / 其他标准 MCP 客户端
-
-在对应客户端的 `mcpServers` 配置中加入：
+如果你希望在其他支持标准 `stdio` MCP 的客户端中自行试用，可参考如下通用配置（实际工具前缀、规则触发和 Hook 需自行调试，暂不保证开箱兼容）：
 
 ```json
 {
@@ -135,15 +121,15 @@ YourObsidianVault/
 }
 ```
 
-### 4. 贴入 Agent 全局规则（建议）
+### 3. 贴入 Agent 全局规则（以 `dshharness` 为例）
 
-为了让各个客户端一致地读写记忆，建议把下面 4 行加进全局 Prompt / `AGENTS.md` / Cursor Rules：
+为了让客户端稳定读写记忆，建议把下面 4 行加进全局 Prompt 或项目 `AGENTS.md`（若在其他客户端试用，需将 `mcp__mem__*` 替换为对应客户端的工具名）：
 
 ```markdown
-- 涉及个人偏好或既有项目背景时，先调用 `boot` 与 `search`（在 dshharness 中为 `mcp__mem__boot` / `mcp__mem__search`）。
+- 涉及个人偏好或既有项目背景时，先调用 `mcp__mem__boot` 与 `mcp__mem__search`。
 - 回答个人事实或历史决策时，附上返回结果中的 `relPath` 与 `last_used` 日期。
-- 发现新项目状态或已确认偏好时，调用 `upsert` 合并写入；模型推测先通过 `propose` 写入 Inbox。
-- 明确推翻旧决策时，调用 `supersede` 标记旧条目失效，不直接修改 Vault 其他目录。
+- 发现新项目状态或已确认偏好时，调用 `mcp__mem__upsert` 合并写入；模型推测先通过 `mcp__mem__propose` 写入 Inbox。
+- 明确推翻旧决策时，调用 `mcp__mem__supersede` 标记旧条目失效，不直接修改 Vault 其他目录。
 ```
 
 ---
