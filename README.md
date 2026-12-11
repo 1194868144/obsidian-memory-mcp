@@ -1,0 +1,210 @@
+# obsidian-memory-mcp
+
+让 **Obsidian** 成为多个 AI Agent 工具共用的本地长期记忆库。
+
+纯 TypeScript 实现，**0 外部向量服务、0 本地模型下载、0 C++ 原生编译依赖**：基于 Node.js 24 内置 `node:sqlite`（WAL + FTS5）与 `Intl.Segmenter('zh-CN')` 中文分词，内置 L0/L1/L2 冷热分层、写前查重、TTL 自动淘汰与 Git 隔离快照，解决“越记越臃肿”与“多端写乱笔记库”的问题。
+
+---
+
+## 核心特性
+
+- **多 Agent 共用同一份明文真值源**：通过标准 `stdio` MCP 接入 **DeepSeek Harness (`dshharness`)**、**Antigravity**、**Claude Code**、**Cursor**、**Codex** 等任意支持 MCP 的客户端。所有记录以标准 Markdown + YAML Frontmatter 保存在你的 Obsidian Vault `AI-Memory/` 下，人类随时可看可改。
+- **开箱即用（0 模型 / 0 原生编译）**：利用 Node 24 原生 `node:sqlite` 和内置 `Intl.Segmenter`（搭配中文二元切分与别名 `aliases`），无需安装 Python、Ollama 或 `node-gyp`。
+- **防臃肿代谢机制**：
+  - **L0 硬预算**：`boot` 仅返回 `Index.md`（≤ 30 行）与 `Profile.md`（≤ 50 行），总上限 `1500 tokens`。
+  - **写前查重合并（`upsert`）**：写入前自动检索 Top-3 相似有效记忆，相同则强化命中数（`hits + 1`），项目状态原地覆盖更新，避免碎片文件爆炸。
+  - **推测隔离（`propose`）**：未确认的 AI 推测写入 `Inbox/`，默认附带 `14` 天 TTL。
+  - **原子替代（`supersede`）**：推翻旧决策时生成新条目并把旧条目标记为 `superseded`，默认检索自动屏蔽旧记录。
+  - **冷热归档（`compact`）**：清理过期 `Inbox/` 与长期未使用的单次经历，沉降到 `Archive/`（默认不进检索，需要时仍可查）。
+- **权限隔离与 Git 兜底**：严格拒绝任何对 `AI-Memory/` 之外目录的写入；每次写入通过 `git commit --only` 仅提交 `AI-Memory/` 变更，绝不误提交 Vault 里其他未完成编辑的文件。
+
+---
+
+## 环境要求
+
+- **Node.js >= 24.0.0**（使用内置 `node:sqlite` 与 `Intl.Segmenter`）
+- **Git**（推荐安装，用于自动提交记忆快照；未安装时仍可正常读写，仅跳过提交）
+
+---
+
+## 快速开始
+
+### 1. 克隆并构建
+
+```bash
+git clone https://github.com/1194868144/obsidian-memory-mcp.git
+cd obsidian-memory-mcp
+npm install
+npm run build
+```
+
+> Windows PowerShell 若禁止执行 `npm.ps1`，请改用 `npm.cmd install` 与 `npm.cmd run build`。
+
+### 2. 初始化你的 Obsidian Vault
+
+将 `/abs/path/to/YourObsidianVault` 替换为你的实际 Obsidian 笔记库根目录（不会覆盖已有笔记）：
+
+```bash
+node --no-warnings dist/src/cli.js init --vault "/abs/path/to/YourObsidianVault"
+```
+
+初始化后会在 Vault 中创建如下结构：
+
+```text
+YourObsidianVault/
+├── (你原有的所有笔记目录)        # 完全只读隔离，MCP 不会改动
+├── AI-Memory/
+│   ├── Index.md                 # L0 · 活跃项目指针（上限 30 行）
+│   ├── Profile.md               # L0 · 长期稳定偏好（上限 50 行）
+│   ├── Projects/                # L1 · 项目状态与重要决策
+│   ├── Playbooks/               # L1 · 提纯后的通用方法与规则
+│   ├── Episodes/                # L1 · 阶段性经历摘要
+│   ├── Inbox/                   # 待确认暂存区（默认 14 天 TTL）
+│   └── Archive/                 # L2 · 冷归档（默认不参与常规检索）
+├── .memory-index/               # SQLite WAL + FTS5 缓存（可随时删掉重建）
+└── .gitignore                   # 自动补充忽略 .memory-index/
+```
+
+---
+
+## 接入各类 Agent 客户端
+
+### 1. DeepSeek Harness (`dshharness`)
+
+适用于 DeepSeek Harness Desktop（`0.2.2+` 内置 `mcp-manager`），编辑 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`（或 `~/.dsh/profiles/desktop/cordis.patch.yml`）：
+
+```yaml
+- id: mcp-manager
+  config:
+    servers:
+      mem:
+        transport: stdio
+        command: node
+        args:
+          - '--no-warnings'
+          - 'D:/tools/obsidian-memory-mcp/dist/src/cli.js'
+          - 'mcp'
+        env:
+          OBSIDIAN_VAULT: 'D:/Obsidian/MyVault'
+        enabled: true
+```
+
+详细说明与旧版配置见 [docs/dsh-setup.md](./docs/dsh-setup.md)。
+
+### 2. Antigravity
+
+编辑 `~/.gemini/config/mcp_config.json`：
+
+```json
+{
+  "mcpServers": {
+    "mem": {
+      "command": "node",
+      "args": [
+        "--no-warnings",
+        "D:/tools/obsidian-memory-mcp/dist/src/cli.js",
+        "mcp"
+      ],
+      "env": {
+        "OBSIDIAN_VAULT": "D:/Obsidian/MyVault"
+      }
+    }
+  }
+}
+```
+
+### 3. Claude Code / Cursor / 其他标准 MCP 客户端
+
+在对应客户端的 `mcpServers` 配置中加入：
+
+```json
+{
+  "mcpServers": {
+    "mem": {
+      "command": "node",
+      "args": [
+        "--no-warnings",
+        "/abs/path/to/obsidian-memory-mcp/dist/src/cli.js",
+        "mcp"
+      ],
+      "env": {
+        "OBSIDIAN_VAULT": "/abs/path/to/YourObsidianVault"
+      }
+    }
+  }
+}
+```
+
+### 4. 贴入 Agent 全局规则（建议）
+
+为了让各个客户端一致地读写记忆，建议把下面 4 行加进全局 Prompt / `AGENTS.md` / Cursor Rules：
+
+```markdown
+- 涉及个人偏好或既有项目背景时，先调用 `boot` 与 `search`（在 dshharness 中为 `mcp__mem__boot` / `mcp__mem__search`）。
+- 回答个人事实或历史决策时，附上返回结果中的 `relPath` 与 `last_used` 日期。
+- 发现新项目状态或已确认偏好时，调用 `upsert` 合并写入；模型推测先通过 `propose` 写入 Inbox。
+- 明确推翻旧决策时，调用 `supersede` 标记旧条目失效，不直接修改 Vault 其他目录。
+```
+
+---
+
+## 暴露的 6 个 MCP 工具
+
+| 工具名 | 作用 | 主要参数 |
+| --- | --- | --- |
+| `boot` | 读取 L0 导航与偏好摘要（≤ 1500 tokens） | 无 |
+| `search` | 中文 FTS5 + 别名 + 时间衰减 + 命中率综合检索 | `query`, `scope?`, `limit?`, `includePending?`, `includeArchive?` |
+| `propose` | 将待确认项或 AI 推测写入 `Inbox/`（默认 14 天 TTL） | `title`, `content`, `type`, `scope?`, `aliases?`, `tags?`, `ttlDays?` |
+| `upsert` | 写前查 Top-3 相似记录去重，合并或原地更新 | `title`, `content`, `type`, `id?`, `scope?`, `aliases?`, `tags?`, `mode?` |
+| `supersede` | 写入新决策并原子把旧条目标记为 `superseded` | `oldId`, `newContent`, `reason`, `newTitle?`, `source?` |
+| `compact` | 清理超期 `Inbox/` 与陈旧单次经历到 `Archive/` | `dryRun?`（默认 `true` 仅预览）, `staleEpisodeDays?`, `supersededGraceDays?` |
+
+---
+
+## 记忆卡片 YAML 格式规范
+
+每条保存在 `AI-Memory/`（除 `Index.md` / `Profile.md` 外）的 Markdown 笔记遵循统一 Frontmatter，你可以直接在 Obsidian 里用 Properties / Bases 查看或手动调整：
+
+```yaml
+---
+id: mem-20261211-sqlite
+title: 单机项目数据库选型
+type: decision            # preference | project | episode | playbook | decision
+scope: project/local-tool # global 或具体项目
+status: active            # active | pending | superseded | archived
+confidence: confirmed     # confirmed | inferred
+ttl_days: null            # Inbox 临时项默认 14 天
+created: 2026-12-11
+last_used: 2026-12-11
+hits: 3
+supersedes: null
+superseded_by: null
+aliases:
+  - 轻量化落盘方案
+tags:
+  - sqlite
+source: "[[2026-12-11 对话]]"
+---
+```
+
+---
+
+## CLI 维护与本地测试
+
+```bash
+# 预览哪些过期 Inbox 或长期未用经历将被归档（不改文件）
+node --no-warnings dist/src/cli.js compact --vault "/abs/path/to/YourObsidianVault"
+
+# 正式执行瘦身归档并提交 Git 快照
+node --no-warnings dist/src/cli.js compact --vault "/abs/path/to/YourObsidianVault" --apply
+
+# 运行类型检查与全套测试（基于临时目录，不触碰真实 Vault）
+npm run typecheck
+npm test
+```
+
+---
+
+## License
+
+[MIT](./LICENSE)
