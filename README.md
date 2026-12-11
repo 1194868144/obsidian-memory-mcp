@@ -121,16 +121,12 @@ YourObsidianVault/
 }
 ```
 
-### 3. 贴入 Agent 全局规则（以 `dshharness` 为例）
+### 3. 免手敲长命令：配置自动触发与 `/mem` 快捷指令（推荐）
 
-为了让客户端稳定读写记忆，建议把下面 4 行加进全局 Prompt 或项目 `AGENTS.md`（若在其他客户端试用，需将 `mcp__mem__*` 替换为对应客户端的工具名）：
+`mcp__mem__boot` 等工具名无需每次手动输入，建议在 `dshharness` 中搭配仓库自带的两份模板：
 
-```markdown
-- 涉及个人偏好或既有项目背景时，先调用 `mcp__mem__boot` 与 `mcp__mem__search`。
-- 回答个人事实或历史决策时，附上返回结果中的 `relPath` 与 `last_used` 日期。
-- 发现新项目状态或已确认偏好时，调用 `mcp__mem__upsert` 合并写入；模型推测先通过 `mcp__mem__propose` 写入 Inbox。
-- 明确推翻旧决策时，调用 `mcp__mem__supersede` 标记旧条目失效，不直接修改 Vault 其他目录。
-```
+- **日常自动触发（0 输入）**：把 [templates/dsh-AGENTS.md](./templates/dsh-AGENTS.md) 追加到 `~/.dsh/AGENTS.md`（Windows 为 `%USERPROFILE%\.dsh\AGENTS.md`）。之后直接说“继续上次项目”“记住这个偏好”，模型会自动调用对应工具。
+- **短命令 `/mem`**：把 [templates/dsh-skills-mem/SKILL.md](./templates/dsh-skills-mem/SKILL.md) 复制到 `~/.dsh/skills/mem/SKILL.md`，即可在对话框用 `/mem`、`/mem 查 ...`、`/mem 记住 ...`、`/mem 纠错 ...`、`/mem 清理` 替代手敲工具名。
 
 ---
 

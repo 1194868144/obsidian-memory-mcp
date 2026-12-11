@@ -74,13 +74,14 @@ node --no-warnings "/abs/path/to/obsidian-memory-mcp/dist/src/cli.js" init --vau
 
 ---
 
-## 4. 建议加入的提示词规则
+## 4. 告别手写 `mcp__mem__*`：配置自动触发与 `/mem` 快捷指令
 
-将以下 4 条规则加入你的全局指令或项目 `AGENTS.md`：
+`mcp__mem__boot` 等长名称是给模型识别的，日常使用建议按下面两步免手敲配置：
 
-```markdown
-- 涉及个人偏好或既有项目背景时，先调用 `mcp__mem__boot` 与 `mcp__mem__search`。
-- 回答个人事实或历史决策时，附上返回结果中的 `relPath` 与 `last_used` 日期。
-- 发现新项目状态或已确认偏好时，调用 `mcp__mem__upsert` 合并写入；模型推测写入 `mcp__mem__propose`。
-- 明确推翻旧决策时，调用 `mcp__mem__supersede` 标记旧条目失效，不直接修改 Vault 其他目录。
-```
+1. **自动触发（推荐，日常 0 输入）**：将 [templates/dsh-AGENTS.md](../templates/dsh-AGENTS.md) 的内容追加到你的全局 `~/.dsh/AGENTS.md`（Windows：`%USERPROFILE%\.dsh\AGENTS.md`）。之后直接说自然语言（如“继续上次项目”、“记住我偏好 TypeScript”），模型会自动调用对应记忆工具。
+2. **快捷口令 `/mem`**：将 [templates/dsh-skills-mem/SKILL.md](../templates/dsh-skills-mem/SKILL.md) 复制到 `~/.dsh/skills/mem/SKILL.md`（Windows：`%USERPROFILE%\.dsh\skills\mem\SKILL.md`）。DSH 会自动注册 `/mem` 斜杠命令，支持：
+   - `/mem`：查看 L0 记忆状态与活跃项目
+   - `/mem 查 <关键词>`：检索记忆
+   - `/mem 记住 <内容>`：去重写入长期记忆
+   - `/mem 纠错 <旧结论 -> 新结论>`：替代失效记忆
+   - `/mem 清理`：预览并归档过期 `Inbox/` 与陈旧记录
